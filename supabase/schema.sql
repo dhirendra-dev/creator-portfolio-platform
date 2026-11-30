@@ -23,6 +23,19 @@ create table if not exists public.site_admins (
   email text unique not null, created_at timestamptz default now()
 );
 
+-- SECURITY DEFINER avoids recursive RLS checks on site_admins.
+create or replace function public.is_site_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (select 1 from public.site_admins where user_id = auth.uid());
+$$;
+revoke all on function public.is_site_admin() from public;
+grant execute on function public.is_site_admin() to anon, authenticated;
+
 alter table public.site_profile enable row level security;
 alter table public.portfolio_items enable row level security;
 alter table public.site_admins enable row level security;
@@ -34,17 +47,15 @@ create policy "Public can read published portfolio" on public.portfolio_items fo
 
 drop policy if exists "Admins manage profile" on public.site_profile;
 create policy "Admins manage profile" on public.site_profile for all
-using (exists (select 1 from public.site_admins a where a.user_id = auth.uid()))
-with check (exists (select 1 from public.site_admins a where a.user_id = auth.uid()));
+using (public.is_site_admin()) with check (public.is_site_admin());
 
 drop policy if exists "Admins manage portfolio" on public.portfolio_items;
 create policy "Admins manage portfolio" on public.portfolio_items for all
-using (exists (select 1 from public.site_admins a where a.user_id = auth.uid()))
-with check (exists (select 1 from public.site_admins a where a.user_id = auth.uid()));
+using (public.is_site_admin()) with check (public.is_site_admin());
 
-drop policy if exists "Admins read admin list" on public.site_admins;
-create policy "Admins read admin list" on public.site_admins for select
-using (exists (select 1 from public.site_admins a where a.user_id = auth.uid()));
+drop policy if exists "Users read own admin record" on public.site_admins;
+create policy "Users read own admin record" on public.site_admins for select
+using (user_id = auth.uid());
 
 insert into public.site_profile (id, name, tagline, bio, email)
 values (1, 'Your Name', 'Creator · storyteller · curious mind', 'Write a short introduction about yourself here.', 'hello@example.com')
